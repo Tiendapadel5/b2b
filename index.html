@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Acceso privado</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#0c1633,#eef2ff);--sub:light-dark(#526080,#a3b0d0);--bg:light-dark(#fff,#0a1020);--raya:light-dark(#aeb9d6,#3a4a7a);--pista:#0b47c2;--mal:light-dark(#b3241c,#ff9c90)}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;padding:20px}
+main{width:100%;max-width:420px}h1{font-size:26px;line-height:1.2;margin:0 0 8px}p{margin:0 0 16px;color:var(--sub)}label{display:block;font-weight:600;margin:0 0 6px}
+input:not([type=checkbox]),textarea{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--raya);border-radius:8px;background:transparent;color:inherit;margin:0 0 14px}
+textarea{height:130px;font:13px/1.4 ui-monospace,monospace;word-break:break-all}
+.c{display:flex;gap:10px;align-items:center;font-weight:400;margin:0 0 16px}.c input{width:20px;height:20px}
+button{font:600 17px system-ui,sans-serif;width:100%;padding:13px;border:0;border-radius:8px;background:var(--pista);color:#fff;cursor:pointer;margin:0 0 10px}button.s{background:transparent;color:inherit;border:1px solid var(--raya)}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #7ea2ff;outline-offset:2px}#msg{min-height:1.5em;color:var(--mal)}[hidden]{display:none!important}
+</style></head><body><main>
+<h1 id="t">Cargando…</h1><p id="d"></p>
+<form id="entrar" hidden><label for="k">Contraseña</label><input id="k" type="password" autocomplete="current-password" required><label class="c"><input id="rec" type="checkbox">Recordar en este dispositivo</label><button id="b">Entrar</button></form>
+<form id="crear" hidden><label for="n">Contraseña</label><input id="n" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required minlength="16"><button class="s" type="button" id="gen">Generar otra</button><button id="g">Crear llave</button></form>
+<div id="fin" hidden><label for="ll">Tu llave cifrada</label><textarea id="ll" readonly></textarea><button id="cp" type="button">Copiar llave</button></div>
+<p id="msg" role="alert"></p>
+</main><script>
+{
+const $=i=>document.getElementById(i),S=crypto.subtle,te=new TextEncoder,b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s)},un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const IT=1000000,RSA={name:'RSA-OAEP',hash:'SHA-256'};
+const deriva=async(p,sal,it)=>S.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:sal,iterations:it},await S.importKey('raw',te.encode(p.normalize('NFKC').trim()),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const db=()=>new Promise((s,n)=>{const r=indexedDB.open('acceso-b2b',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>s(r.result);r.onerror=()=>n(r.error)});
+const op=async(m,f)=>{const d=await db();return new Promise((s,n)=>{const q=f(d.transaction('k',m).objectStore('k'));q.onsuccess=()=>s(q.result);q.onerror=()=>n(q.error)})};
+const ver=(t,d,f)=>{$('t').textContent=t;$('d').textContent=d;for(const i of['entrar','crear','fin'])$(i).hidden=i!==f};
+const abrir=async pk=>{
+  const r=await fetch('datos.json',{cache:'no-cache'});if(!r.ok)throw Error('datos');const x=await r.json();
+  const a=await S.importKey('raw',await S.decrypt(RSA,pk,un(x.clave)),'AES-GCM',false,['decrypt']);
+  const z=await S.decrypt({name:'AES-GCM',iv:un(x.iv)},a,un(x.datos));
+  const h=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  document.open();document.write(h);document.close();
+};
+const nueva=()=>{const A='abcdefghjkmnpqrstuvwxyz23456789';let o='';while(o.replace(/-/g,'').length<20){const v=crypto.getRandomValues(new Uint8Array(1))[0];if(v<248){if(o.replace(/-/g,'').length%5==0&&o)o+='-';o+=A[v%31]}}return o};
+$('gen').onclick=()=>{$('n').value=nueva()};
+$('crear').onsubmit=async e=>{e.preventDefault();const p=$('n').value.trim();$('msg').textContent='';if(p.length<16){$('msg').textContent='Usa al menos 16 caracteres.';return}
+  $('g').disabled=true;$('g').textContent='Creando…';
+  const k=await S.generateKey({...RSA,modulusLength:3072,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']),sal=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const c=await S.encrypt({name:'AES-GCM',iv},await deriva(p,sal,IT),await S.exportKey('pkcs8',k.privateKey));
+  $('ll').value=JSON.stringify({v:1,publica:b64(await S.exportKey('spki',k.publicKey)),sal:b64(sal),iter:IT,iv:b64(iv),privada:b64(c)});
+  ver('Llave creada','Ya has guardado la contraseña, ¿verdad? Nadie puede recuperarla. Ahora copia esta llave cifrada y pégala en el chat. No pegues la contraseña.','fin')};
+$('cp').onclick=async()=>{$('ll').select();try{await navigator.clipboard.writeText($('ll').value)}catch(_){document.execCommand('copy')}$('cp').textContent='Copiada'};
+(async()=>{
+  const r=await fetch('llave.json',{cache:'no-cache'}).catch(()=>null);
+  if(!r||(!r.ok&&r.status!==404)){ver('No se puede abrir','Comprueba tu conexión y vuelve a cargar la página.');return}
+  if(r.status===404){$('n').value=nueva();ver('Crea la contraseña','Guárdala antes de seguir, por ejemplo en tu gestor de contraseñas. Se queda en este dispositivo: no se envía a ningún sitio.','crear');return}
+  const L=await r.json();
+  try{const g=await op('readonly',s=>s.get('pk'));if(g&&g.id===L.publica){await abrir(g.pk);return}}catch(_){}
+  ver('Acceso privado','Escribe la contraseña para entrar.','entrar');$('k').focus();
+  $('entrar').onsubmit=async e=>{e.preventDefault();$('msg').textContent='';$('b').disabled=true;$('b').textContent='Abriendo…';let pk;
+    try{const d=await S.decrypt({name:'AES-GCM',iv:un(L.iv)},await deriva($('k').value,un(L.sal),L.iter),un(L.privada));pk=await S.importKey('pkcs8',d,RSA,false,['decrypt'])}
+    catch(_){$('msg').textContent='La contraseña no es correcta.';$('b').disabled=false;$('b').textContent='Entrar';$('k').select();return}
+    try{if($('rec').checked)await op('readwrite',s=>s.put({id:L.publica,pk},'pk'))}catch(_){}
+    try{await abrir(pk)}catch(_){$('msg').textContent='No se han podido cargar los datos. Vuelve a cargar la página.';$('b').disabled=false;$('b').textContent='Entrar'}};
+})();
+}
+</script></body></html>
